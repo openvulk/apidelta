@@ -81,7 +81,7 @@ export const checkApi = async (api: ApiConfig, timeout: number, storage: Storage
       apiName: api.name,
     };
     await writeAtomic(paths.json, generateJson(report));
-    await writeAtomic(paths.html, generateHtml(report));
+    await writeAtomic(paths.html, generateHtml(report, api.id));
     // Publish the accept candidate only after both reports have been saved.
     await writeAtomic(paths.latest, snapshot);
     return { api, status: 'changed', operations: report.operations.length, changes: report.totalChanges, reportUrl: pathToFileURL(paths.html).href };
