@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+import { access } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { createStoragePaths, getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
+import { init } from '@/commands/init';
+import { getErrorMessage } from '@/services/checkApi';
+
+// Replaced by esbuild at build time.
+declare const __VERSION__: string;
+import open, { apps } from 'open';
+import { loadConfig } from '@/config/loadConfig';
+import { acceptApi, checkApi } from '@/services/checkApi';
+import { type ApiConfig, type CheckResult } from '@/types/config';
+
+const singleLine = (text: string): string => text.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+const colors = {
+  orange: '38;2;255;165;0',
+  green: '32',
+  red: '31',
+  blue: '94',
+  link: '4;94',
+} as const;
+
+const colorize = (text: string, color: keyof typeof colors): string => {
+  const enabled =
+    process.env.FORCE_COLOR === '0'
+      ? false
+      : process.env.FORCE_COLOR !== undefined
+        ? true
+        : Boolean(process.stdout.isTTY) && process.env.NO_COLOR === undefined;
+
+  return enabled ? `\x1b[${colors[color]}m${text}\x1b[0m` : text;
+};
+
+const printResult = (result: CheckResult): void => {
+  const name = singleLine(result.api.name);
+
+  switch (result.status) {
+    case 'initialized':
+      console.log(colorize(`[NEW] ${name} — базовая версия создана`, 'blue'));
+      break;
+    case 'unchanged':
+      console.log(colorize(`[OK] ${name} — нет изменений`, 'green'));
+      break;
+    case 'changed':
+      console.log(
+        colorize(
+          `[DIFF] ${name} — есть изменения: ${result.operations} методов, ${result.changes} записей diff`,
+          'orange',
+        ),
+      );
+      console.log(`       ${colorize(result.reportUrl, 'link')}`);
+      break;
+    case 'error':
+      console.log(
+        colorize(`[ERROR] ${name} — ${singleLine(result.message).slice(0, 250)}`, 'red'),
+      );
+      break;
+  }
+};
+
+const openReports = async (results: CheckResult[]): Promise<void> => {
+  for (const result of results) {
+    if (result.status !== 'changed') continue;
+
+    try {
+      await open(result.reportUrl, {
+        app: { name: apps.chrome },
+        wait: false,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? singleLine(error.message) : String(error);
+      console.warn(colorize(`[ERROR] Не удалось открыть ${singleLine(result.api.name)} — ${message}`, 'red'));
+      process.exitCode = 1;
+    }
+  }
+};
+
+const checkAll = async (apis: ApiConfig[], timeout: number, concurrency: number, storage: StoragePaths): Promise<CheckResult[]> => {
+  const results: CheckResult[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < apis.length) {
+      const index = next++;
+      const api = apis[index];
+      if (!api) continue;
+      results[index] = await checkApi(api, timeout, storage);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, apis.length) }, worker));
+  return results;
+};
+
+const main = async (): Promise<void> => {
+  const storage = createStoragePaths();
+  const args = process.argv.slice(2);
+  if (args.length === 1 && ['--version', '-v'].includes(args[0] ?? '')) {
+    console.log(typeof __VERSION__ === 'string' ? __VERSION__ : 'development');
+    return;
+  }
+  if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0] ?? '')) {
+    console.log(`ApiDelta — OpenAPI 3.1 change tracker
+
+Usage:
+  apidelta init
+  apidelta check [api-id] [--open]
+  apidelta accept <api-id>
+  apidelta report <api-id>
+  apidelta --version
+  apidelta --help
+
+Storage: .api-diff/ in the current project directory.`);
+    return;
+  }
+  const shouldOpen = args.includes('--open');
+  const [command = 'check', id, ...extra] = args.filter((arg) => arg !== '--open');
+  if (extra.length || !['init', 'check', 'accept', 'report'].includes(command) ||
+      (id?.startsWith('-')) ||
+      (command === 'init' && id !== undefined) ||
+      (['accept', 'report'].includes(command) && !id) ||
+      (command !== 'check' && shouldOpen)) {
+    throw new Error('Использование: apidelta --help');
+  }
+  if (command === 'init') {
+    await init(storage);
+    return;
+  }
+  const config = await loadConfig(storage.config);
+  const apis = id ? config.apis.filter((api) => api.id === id) : config.apis;
+  if (!apis.length) throw new Error(`Неизвестный API: ${id}`);
+  if (command === 'report') {
+    const api = apis[0];
+    if (!api) throw new Error('API не найден');
+    const html = getApiPaths(storage, api.id).html;
+    await access(html);
+    await open(pathToFileURL(html).href, { app: { name: apps.chrome }, wait: false });
+    return;
+  }
+  if (command === 'accept') {
+    const api = apis[0];
+    if (!api) throw new Error('API не найден');
+    await acceptApi(api, storage);
+    console.log(colorize(`[OK] ${singleLine(api.name)} — базовая версия обновлена`, 'green'));
+    return;
+  }
+  console.log(`ApiDelta — проверка ${apis.length} API`);
+  const results = await checkAll(apis, config.download.timeout, config.download.concurrency, storage);
+  results.forEach(printResult);
+  const count = (status: CheckResult['status']): number => results.filter((result) => result.status === status).length;
+  console.log(`Всего: ${results.length} | ${colorize(`Изменены: ${count('changed')}`, 'orange')} | ${colorize(`Без изменений: ${count('unchanged')}`, 'green')} | ${colorize(`Ошибки: ${count('error')}`, 'red')} | ${colorize(`Новые: ${count('initialized')}`, 'blue')}`);
+  if (count('error')) process.exitCode = 1;
+  if (shouldOpen) await openReports(results);
+};
+
+main().catch((error: unknown) => {
+  console.error(colorize(singleLine(getErrorMessage(error)), 'red'));
+  process.exitCode = 1;
+});

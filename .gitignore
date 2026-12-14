@@ -1,0 +1,29 @@
+# Dependencies
+/node_modules/
+
+# Build output
+/dist/
+*.tgz
+*.tsbuildinfo
+
+# Local API data
+/.api-diff/
+/specs/
+/results/
+
+# Environment
+.env
+.env.*
+!.env.example
+.npmrc
+
+# IDE
+/.idea/
+/.vscode/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
