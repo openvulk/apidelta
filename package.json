@@ -1,22 +1,29 @@
 {
   "name": "apidelta",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Track OpenAPI changes across multiple APIs with interactive visual diff reports.",
+  "license": "MIT",
+  "author": "openvulk",
   "type": "module",
-  "bin": { "apidelta": "./dist/cli.js" },
-  "files": ["dist"],
-  "engines": { "node": ">=22" },
-  "repository": { "type": "git", "url": "git+https://github.com/openvulk/apidelta.git" },
-  "homepage": "https://github.com/openvulk/apidelta#readme",
-  "bugs": { "url": "https://github.com/openvulk/apidelta/issues" },
-  "keywords": ["openapi", "swagger", "api-diff", "api-contract", "breaking-changes", "schema-diff", "cli", "typescript"],
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
-  "scripts": {
-    "dev": "tsx src/cli.ts",
-    "type-check": "tsc --noEmit",
-    "build": "npm run type-check && node scripts/build.mjs",
-    "prepack": "npm run build"
+  "bin": {
+    "apidelta": "./dist/cli.js"
   },
-  "dependencies": { "api-smart-diff": "2.0.2", "open": "^10.2.0" },
-  "devDependencies": { "@types/node": "^22.0.0", "esbuild": "^0.25.0", "tsx": "^4.0.0", "typescript": "^5.8.0" }
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openvulk/apidelta.git"
+  },
+  "homepage": "https://github.com/openvulk/apidelta#readme",
+  "bugs": {
+    "url": "https://github.com/openvulk/apidelta/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }
