@@ -1,6 +1,6 @@
 {
   "name": "apidelta",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Track OpenAPI changes across multiple APIs with interactive visual diff reports.",
   "license": "MIT",
   "author": "openvulk",

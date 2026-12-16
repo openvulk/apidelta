@@ -3,12 +3,13 @@ import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { compareSpecs } from '@/comparator/compareSpecs';
+import { filterChanges } from '@/comparator/filterChanges';
 import { groupChanges } from '@/comparator/groupChanges';
 import { downloadSpec, parseSpec } from '@/downloader/downloadSpec';
 import { generateHtml } from '@/reporter/generateHtml';
 import { generateJson } from '@/reporter/generateJson';
 import { isRecord } from '@/types/report';
-import { type ApiConfig, type CheckResult } from '@/types/config';
+import { type ApiConfig, type CheckResult, type CompareConfig } from '@/types/config';
 
 import { createStoragePaths, getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
 
@@ -55,7 +56,7 @@ const clearOutput = async (paths: ReturnType<typeof getApiPaths>): Promise<void>
   await Promise.all([rm(paths.html, { force: true }), rm(paths.json, { force: true })]);
 };
 
-export const checkApi = async (api: ApiConfig, timeout: number, storage: StoragePaths = createStoragePaths()): Promise<CheckResult> => {
+export const checkApi = async (api: ApiConfig, timeout: number, storage: StoragePaths = createStoragePaths(), compare: CompareConfig = { ignoreAnnotations: false }): Promise<CheckResult> => {
   const paths = getApiPaths(storage, api.id);
   try {
     await clearOutput(paths);
@@ -72,19 +73,21 @@ export const checkApi = async (api: ApiConfig, timeout: number, storage: Storage
     if (errors !== undefined && errors !== null && !(Array.isArray(errors) && errors.length === 0)) {
       throw new Error(`Ошибка сравнения: ${diagnostics}`);
     }
-    if (diffs.length === 0) {
+    const { changes, ignoredChanges } = filterChanges(diffs, compare.ignoreAnnotations);
+    if (changes.length === 0) {
       await writeAtomic(paths.latest, snapshot);
-      return { api, status: 'unchanged' };
+      return { api, status: 'unchanged', ignoredChanges };
     }
     const report = {
-      ...groupChanges(before, after, diffs, durationMs),
+      ...groupChanges(before, after, changes, durationMs),
+      ignoredChanges,
       apiName: api.name,
     };
     await writeAtomic(paths.json, generateJson(report));
     await writeAtomic(paths.html, generateHtml(report, api.id));
     // Publish the accept candidate only after both reports have been saved.
     await writeAtomic(paths.latest, snapshot);
-    return { api, status: 'changed', operations: report.operations.length, changes: report.totalChanges, reportUrl: pathToFileURL(paths.html).href };
+    return { api, status: 'changed', operations: report.operations.length, changes: report.totalChanges, ignoredChanges, reportUrl: pathToFileURL(paths.html).href };
   } catch (error: unknown) {
     try { await clearOutput(paths); } catch { /* Preserve original error. */ }
     return { api, status: 'error', message: getErrorMessage(error) };

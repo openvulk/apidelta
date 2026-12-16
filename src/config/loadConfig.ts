@@ -1,12 +1,24 @@
 import { readFile } from 'node:fs/promises';
 import { isRecord } from '@/types/report';
-import { type ApiConfig, type Config } from '@/types/config';
+import { type ApiConfig, type Config, type IgnoreAnnotations } from '@/types/config';
 
 const positiveInteger = (value: unknown, name: string, max: number): number => {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
     throw new Error(`${name}: ожидается целое число от 1 до ${max}`);
   }
   return value;
+};
+
+const parseIgnoreAnnotations = (value: unknown): IgnoreAnnotations => {
+  if (value === undefined) return false;
+  if (typeof value === 'boolean') return value;
+  if (
+    Array.isArray(value) &&
+    value.every((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0)
+  ) {
+    return [...new Set(value.map((item) => item.trim()))];
+  }
+  throw new Error('compare.ignoreAnnotations: ожидается boolean или массив непустых строк');
 };
 
 export const loadConfig = async (path: string): Promise<Config> => {
@@ -25,6 +37,9 @@ export const loadConfig = async (path: string): Promise<Config> => {
   }
   const download = raw.download ?? {};
   if (!isRecord(download)) throw new Error('Некорректный download');
+  const compare = raw.compare === undefined ? {} : raw.compare;
+  if (!isRecord(compare)) throw new Error('Некорректный compare');
+  const ignoreAnnotations = parseIgnoreAnnotations(compare.ignoreAnnotations);
   const ids = new Set<string>();
   const apis: ApiConfig[] = raw.apis.map((entry: unknown, index: number) => {
     if (!isRecord(entry)) throw new Error(`Некорректный apis[${index}]`);
@@ -44,6 +59,7 @@ export const loadConfig = async (path: string): Promise<Config> => {
   });
   return {
     apis,
+    compare: { ignoreAnnotations },
     download: {
       timeout: positiveInteger(download.timeout ?? 30000, 'download.timeout', 600000),
       concurrency: positiveInteger(download.concurrency ?? 5, 'download.concurrency', 50),

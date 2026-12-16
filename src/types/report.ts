@@ -49,6 +49,7 @@ export interface Report {
   generatedAt: string;
   durationMs: number;
   totalChanges: number;
+  ignoredChanges?: number;
   operations: OperationReport[];
   componentChanges: Change[];
   otherChanges: Change[];

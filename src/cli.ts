@@ -10,7 +10,7 @@ declare const __VERSION__: string;
 import open, { apps } from 'open';
 import { loadConfig } from '@/config/loadConfig';
 import { acceptApi, checkApi } from '@/services/checkApi';
-import { type ApiConfig, type CheckResult } from '@/types/config';
+import { type ApiConfig, type CheckResult, type CompareConfig } from '@/types/config';
 
 const singleLine = (text: string): string => text.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
 const colors = {
@@ -35,17 +35,21 @@ const colorize = (text: string, color: keyof typeof colors): string => {
 const printResult = (result: CheckResult): void => {
   const name = singleLine(result.api.name);
 
+  const ignored = 'ignoredChanges' in result && result.ignoredChanges > 0
+    ? ` (игнорировано: ${result.ignoredChanges})`
+    : '';
+
   switch (result.status) {
     case 'initialized':
       console.log(colorize(`[NEW] ${name} — базовая версия создана`, 'blue'));
       break;
     case 'unchanged':
-      console.log(colorize(`[OK] ${name} — нет изменений`, 'green'));
+      console.log(colorize(`[OK] ${name} — нет изменений${ignored}`, 'green'));
       break;
     case 'changed':
       console.log(
         colorize(
-          `[DIFF] ${name} — есть изменения: ${result.operations} методов, ${result.changes} записей diff`,
+          `[DIFF] ${name} — есть изменения: ${result.operations} методов, ${result.changes} записей diff${ignored}`,
           'orange',
         ),
       );
@@ -76,7 +80,7 @@ const openReports = async (results: CheckResult[]): Promise<void> => {
   }
 };
 
-const checkAll = async (apis: ApiConfig[], timeout: number, concurrency: number, storage: StoragePaths): Promise<CheckResult[]> => {
+const checkAll = async (apis: ApiConfig[], timeout: number, concurrency: number, storage: StoragePaths, compare: CompareConfig): Promise<CheckResult[]> => {
   const results: CheckResult[] = [];
   let next = 0;
   const worker = async (): Promise<void> => {
@@ -84,7 +88,7 @@ const checkAll = async (apis: ApiConfig[], timeout: number, concurrency: number,
       const index = next++;
       const api = apis[index];
       if (!api) continue;
-      results[index] = await checkApi(api, timeout, storage);
+      results[index] = await checkApi(api, timeout, storage, compare);
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, apis.length) }, worker));
@@ -144,7 +148,7 @@ Storage: .api-diff/ in the current project directory.`);
     return;
   }
   console.log(`ApiDelta — проверка ${apis.length} API`);
-  const results = await checkAll(apis, config.download.timeout, config.download.concurrency, storage);
+  const results = await checkAll(apis, config.download.timeout, config.download.concurrency, storage, config.compare);
   results.forEach(printResult);
   const count = (status: CheckResult['status']): number => results.filter((result) => result.status === status).length;
   console.log(`Всего: ${results.length} | ${colorize(`Изменены: ${count('changed')}`, 'orange')} | ${colorize(`Без изменений: ${count('unchanged')}`, 'green')} | ${colorize(`Ошибки: ${count('error')}`, 'red')} | ${colorize(`Новые: ${count('initialized')}`, 'blue')}`);

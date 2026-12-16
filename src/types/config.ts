@@ -9,12 +9,20 @@ export interface DownloadConfig {
   concurrency: number;
 }
 
+export type IgnoreAnnotations = boolean | readonly string[];
+
+export interface CompareConfig {
+  ignoreAnnotations: IgnoreAnnotations;
+}
+
 export interface Config {
+  compare: CompareConfig;
   download: DownloadConfig;
   apis: ApiConfig[];
 }
 
 export type CheckResult =
-  | { api: ApiConfig; status: 'initialized' | 'unchanged' }
-  | { api: ApiConfig; status: 'changed'; operations: number; changes: number; reportUrl: string }
+  | { api: ApiConfig; status: 'initialized' }
+  | { api: ApiConfig; status: 'unchanged'; ignoredChanges: number }
+  | { api: ApiConfig; status: 'changed'; operations: number; changes: number; ignoredChanges: number; reportUrl: string }
   | { api: ApiConfig; status: 'error'; message: string };

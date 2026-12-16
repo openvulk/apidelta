@@ -21,6 +21,7 @@ export const init = async (paths: StoragePaths): Promise<void> => {
   );
   const config = {
     download: { timeout: 30000, concurrency: 5 },
+    compare: { ignoreAnnotations: false },
     apis: [{ id: 'example', name: 'Example API', url: 'https://example.com/v3/api-docs' }],
   };
   const created = await writeNew(paths.config, `${JSON.stringify(config, null, 2)}\n`);

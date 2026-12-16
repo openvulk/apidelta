@@ -20,6 +20,7 @@ Edit `.api-diff/config.json` in your project:
 ```json
 {
   "download": { "timeout": 30000, "concurrency": 5 },
+  "compare": { "ignoreAnnotations": ["operationId"] },
   "apis": [
     { "id": "driver", "name": "Driver API", "url": "https://example.com/driver-api/v3/api-docs" }
   ]
@@ -39,6 +40,15 @@ npx apidelta --version
 ```
 
 `check` downloads current specifications, creates initial baselines for new APIs, and generates reports when changes are detected. Existing baselines are never automatically advanced. `accept` promotes the latest successfully checked snapshot without downloading it again. Run it only after reviewing and adapting your application. `report` opens an existing report without another download. Chrome is selected explicitly. Without `--open`, report file URLs are printed to the terminal.
+
+## Ignoring annotations
+
+`compare.ignoreAnnotations` is optional and defaults to `false` (all changes are reported).
+Use `true` to ignore all changes classified as `annotation` by api-smart-diff, or an array of annotation names (for example, `["operationId", "description", "summary"]`). Names are case-sensitive and matched against the last named segment of the diff path. An empty array keeps all changes. Changes with other classifications are never ignored by this option.
+
+Filtering takes place before operation grouping and report generation. An API with only ignored changes is reported as unchanged; the console shows the ignored count. HTML and JSON reports count only retained diff records and include the ignored count. Full before/after schema views may still show ignored metadata alongside relevant changes. Original baseline and latest snapshots remain complete; accepting a snapshot still requires an explicit command. Ignored changes may become visible again when the filter is disabled.
+
+Do not ignore `operationId` if you rely on generated clients or links that use it. Use the boolean `true` only when all annotation changes are irrelevant to your workflow.
 
 ## Project scripts
 
