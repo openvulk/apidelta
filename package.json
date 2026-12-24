@@ -1,6 +1,6 @@
 {
   "name": "apidelta",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Track OpenAPI changes across multiple APIs with interactive visual diff reports.",
   "license": "MIT",
   "author": "openvulk",
@@ -41,6 +41,7 @@
     "dev": "tsx src/cli.ts",
     "type-check": "tsc --noEmit",
     "build": "npm run type-check && node scripts/build.mjs",
+    "test": "npm run build && node --test",
     "prepack": "npm run build"
   },
   "dependencies": {

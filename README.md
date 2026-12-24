@@ -41,6 +41,30 @@ npx apidelta --version
 
 `check` downloads current specifications, creates initial baselines for new APIs, and generates reports when changes are detected. Existing baselines are never automatically advanced. `accept` promotes the latest successfully checked snapshot without downloading it again. Run it only after reviewing and adapting your application. `report` opens an existing report without another download. Chrome is selected explicitly. Without `--open`, report file URLs are printed to the terminal.
 
+## Inspecting contracts
+
+Run these commands from the project's root directory. They read existing OpenAPI 3.1 snapshots in `.api-diff/latest/<api-id>.json` and work offline. If the latest snapshot is missing, run `apidelta check <api-id>` to obtain it.
+
+```text
+apidelta show <api-id> <method> <path> [--request | --response <key>] [--json]
+apidelta show <api-id> --operation-id <id> [--request | --response <key>] [--json]
+apidelta search <query> [--api <api-id>] [--json]
+apidelta schema <api-id> <schema-name> [--json]
+apidelta <show|search|schema> --help
+```
+
+`show` displays the operation's effective parameters, request, responses and security requirements. Pass the exact path template, such as `'/driver/{id}'`, or its case-sensitive `operationId`. Use `--request` for the request and its parameters, or `--response` with a declared key such as `200`, `2XX` or `default`.
+
+`search` matches a case-insensitive substring in the path, method and path, operation ID, summary, description or tags. It searches available snapshots for all configured APIs by default. Use `--api` to select one API. An empty result is successful when at least one snapshot was read.
+
+`schema` displays a case-sensitive name from `components.schemas`. Both `schema` and `show` include definitions referenced by the selected contract. Unresolved references are preserved and reported as warnings. `--json` writes one object with a `warnings` array to stdout. Fatal errors go to stderr and exit with code 1.
+
+```powershell
+npm.cmd exec --offline -- apidelta show driver POST /print-service/search --response 200 --json
+npm.cmd exec --offline -- apidelta search 'POST /print-service/search' --api driver
+npm.cmd exec --offline -- apidelta schema driver UpdateProtocolNumberRequest
+```
+
 ## Ignoring annotations
 
 `compare.ignoreAnnotations` is optional and defaults to `false` (all changes are reported).
@@ -97,6 +121,7 @@ npm install
 npm run type-check
 npm run dev -- --help
 npm run build
+npm test
 npm pack
 ```
 

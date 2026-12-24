@@ -3,6 +3,8 @@ import { access } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createStoragePaths, getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
 import { init } from '@/commands/init';
+import { inspect } from '@/commands/inspect';
+import { inspectionSource, inspectionUsage, isInspectCommand } from '@/inspection/arguments';
 import { getErrorMessage } from '@/services/checkApi';
 
 // Replaced by esbuild at build time.
@@ -96,7 +98,6 @@ const checkAll = async (apis: ApiConfig[], timeout: number, concurrency: number,
 };
 
 const main = async (): Promise<void> => {
-  const storage = createStoragePaths();
   const args = process.argv.slice(2);
   if (args.length === 1 && ['--version', '-v'].includes(args[0] ?? '')) {
     console.log(typeof __VERSION__ === 'string' ? __VERSION__ : 'development');
@@ -110,12 +111,26 @@ Usage:
   apidelta check [api-id] [--open]
   apidelta accept <api-id>
   apidelta report <api-id>
+${Object.values(inspectionUsage).flat().map((line) => `  ${line}`).join('\n')}
+  apidelta <show|search|schema> --help
   apidelta --version
   apidelta --help
 
-Storage: .api-diff/ in the current project directory.`);
+Storage: .api-diff/ in the current project directory.
+${inspectionSource}`);
     return;
   }
+  const [name, ...parameters] = args;
+  if (isInspectCommand(name)) {
+    try {
+      await inspect(name, parameters);
+    } catch (error: unknown) {
+      console.error(singleLine(getErrorMessage(error)));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  const storage = createStoragePaths();
   const shouldOpen = args.includes('--open');
   const [command = 'check', id, ...extra] = args.filter((arg) => arg !== '--open');
   if (extra.length || !['init', 'check', 'accept', 'report'].includes(command) ||
