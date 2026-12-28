@@ -4,13 +4,15 @@ import { pathToFileURL } from 'node:url';
 import { createStoragePaths, getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
 import { init } from '@/commands/init';
 import { inspect } from '@/commands/inspect';
-import { inspectionSource, inspectionUsage, isInspectCommand } from '@/inspection/arguments';
+import { inspectionUsage, isInspectCommand } from '@/inspection/arguments';
 import { getErrorMessage } from '@/services/checkApi';
 
 // Replaced by esbuild at build time.
 declare const __VERSION__: string;
 import open, { apps } from 'open';
-import { loadConfig } from '@/config/loadConfig';
+import { parseConfig, readConfig } from '@/config/loadConfig';
+import { resolveLocale, setLocale, t } from '@/i18n';
+import { isRecord } from '@/types/report';
 import { acceptApi, checkApi } from '@/services/checkApi';
 import { type ApiConfig, type CheckResult, type CompareConfig } from '@/types/config';
 
@@ -38,20 +40,20 @@ const printResult = (result: CheckResult): void => {
   const name = singleLine(result.api.name);
 
   const ignored = 'ignoredChanges' in result && result.ignoredChanges > 0
-    ? ` (игнорировано: ${result.ignoredChanges})`
+    ? ` (${t('ignoredCount', { count: result.ignoredChanges })})`
     : '';
 
   switch (result.status) {
     case 'initialized':
-      console.log(colorize(`[NEW] ${name} — базовая версия создана`, 'blue'));
+      console.log(colorize(`[NEW] ${name} — ${t('baselineCreated')}`, 'blue'));
       break;
     case 'unchanged':
-      console.log(colorize(`[OK] ${name} — нет изменений${ignored}`, 'green'));
+      console.log(colorize(`[OK] ${name} — ${t('noChanges')}${ignored}`, 'green'));
       break;
     case 'changed':
       console.log(
         colorize(
-          `[DIFF] ${name} — есть изменения: ${result.operations} методов, ${result.changes} записей diff${ignored}`,
+          `[DIFF] ${name} — ${t('changesFound', { operations: result.operations, changes: result.changes })}${ignored}`,
           'orange',
         ),
       );
@@ -76,7 +78,7 @@ const openReports = async (results: CheckResult[]): Promise<void> => {
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? singleLine(error.message) : String(error);
-      console.warn(colorize(`[ERROR] Не удалось открыть ${singleLine(result.api.name)} — ${message}`, 'red'));
+      console.warn(colorize(`[ERROR] ${t('openFailed', { name: singleLine(result.api.name) })} — ${message}`, 'red'));
       process.exitCode = 1;
     }
   }
@@ -103,10 +105,19 @@ const main = async (): Promise<void> => {
     console.log(typeof __VERSION__ === 'string' ? __VERSION__ : 'development');
     return;
   }
+  const storage = createStoragePaths();
+  // Read once for locale selection, and require valid settings only for commands that use them.
+  const loadConfig = await readConfig(storage.config).then(
+    (raw) => {
+      setLocale(resolveLocale(isRecord(raw) ? raw.locale : undefined));
+      return () => parseConfig(raw);
+    },
+    (error: unknown) => () => { throw error; },
+  );
   if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0] ?? '')) {
-    console.log(`ApiDelta — OpenAPI 3.1 change tracker
+    console.log(`ApiDelta — ${t('appTitle')}
 
-Usage:
+${t('usage')}:
   apidelta init
   apidelta check [api-id] [--open]
   apidelta accept <api-id>
@@ -116,21 +127,20 @@ ${Object.values(inspectionUsage).flat().map((line) => `  ${line}`).join('\n')}
   apidelta --version
   apidelta --help
 
-Storage: .api-diff/ in the current project directory.
-${inspectionSource}`);
+${t('storage')}
+${t('contractSource')}`);
     return;
   }
   const [name, ...parameters] = args;
   if (isInspectCommand(name)) {
     try {
-      await inspect(name, parameters);
+      await inspect(name, parameters, storage, loadConfig);
     } catch (error: unknown) {
       console.error(singleLine(getErrorMessage(error)));
       process.exitCode = 1;
     }
     return;
   }
-  const storage = createStoragePaths();
   const shouldOpen = args.includes('--open');
   const [command = 'check', id, ...extra] = args.filter((arg) => arg !== '--open');
   if (extra.length || !['init', 'check', 'accept', 'report'].includes(command) ||
@@ -138,18 +148,18 @@ ${inspectionSource}`);
       (command === 'init' && id !== undefined) ||
       (['accept', 'report'].includes(command) && !id) ||
       (command !== 'check' && shouldOpen)) {
-    throw new Error('Использование: apidelta --help');
+    throw new Error(`${t('usage')}: apidelta --help`);
   }
   if (command === 'init') {
     await init(storage);
     return;
   }
-  const config = await loadConfig(storage.config);
+  const config = loadConfig();
   const apis = id ? config.apis.filter((api) => api.id === id) : config.apis;
-  if (!apis.length) throw new Error(`Неизвестный API: ${id}`);
+  if (!apis.length) throw new Error(t('unknownApi', { id: id ?? '' }));
   if (command === 'report') {
     const api = apis[0];
-    if (!api) throw new Error('API не найден');
+    if (!api) throw new Error(t('apiNotFound'));
     const html = getApiPaths(storage, api.id).html;
     await access(html);
     await open(pathToFileURL(html).href, { app: { name: apps.chrome }, wait: false });
@@ -157,16 +167,22 @@ ${inspectionSource}`);
   }
   if (command === 'accept') {
     const api = apis[0];
-    if (!api) throw new Error('API не найден');
+    if (!api) throw new Error(t('apiNotFound'));
     await acceptApi(api, storage);
-    console.log(colorize(`[OK] ${singleLine(api.name)} — базовая версия обновлена`, 'green'));
+    console.log(colorize(`[OK] ${singleLine(api.name)} — ${t('baselineUpdated')}`, 'green'));
     return;
   }
-  console.log(`ApiDelta — проверка ${apis.length} API`);
+  console.log(`ApiDelta — ${t('checking', { count: apis.length })}`);
   const results = await checkAll(apis, config.download.timeout, config.download.concurrency, storage, config.compare);
   results.forEach(printResult);
   const count = (status: CheckResult['status']): number => results.filter((result) => result.status === status).length;
-  console.log(`Всего: ${results.length} | ${colorize(`Изменены: ${count('changed')}`, 'orange')} | ${colorize(`Без изменений: ${count('unchanged')}`, 'green')} | ${colorize(`Ошибки: ${count('error')}`, 'red')} | ${colorize(`Новые: ${count('initialized')}`, 'blue')}`);
+  console.log([
+    `${t('total')}: ${results.length}`,
+    colorize(`${t('changed')}: ${count('changed')}`, 'orange'),
+    colorize(`${t('unchanged')}: ${count('unchanged')}`, 'green'),
+    colorize(`${t('errors')}: ${count('error')}`, 'red'),
+    colorize(`${t('newApis')}: ${count('initialized')}`, 'blue'),
+  ].join(' | '));
   if (count('error')) process.exitCode = 1;
   if (shouldOpen) await openReports(results);
 };

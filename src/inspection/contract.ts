@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { getAt, HTTP_METHODS, isRecord, type HttpMethod, type JsonObject } from '@/types/report';
 import { type InspectCommand } from './arguments';
 import { documentPointer, References, type ContractNode } from './references';
@@ -82,18 +83,18 @@ const findOperation = (snapshot: Snapshot, select: ShowCommand['select']): Locat
   if (select.kind === 'route') {
     const raw = getAt(document, ['paths', select.path]);
     if (!isRecord(raw) || !select.path.startsWith('/')) {
-      throw new Error(`API ${apiId}: путь ${select.path} не найден. Используйте apidelta search с флагом --api ${apiId}.`);
+      throw new Error(`${t('pathNotFound', { id: apiId, path: select.path })} ${t('searchHint', { id: apiId })}`);
     }
     const references = createReferences(snapshot);
     const { value: item, incomplete } = references.object(raw, 'pathItem');
     const available = [...operations(select.path, item)];
     const route = available.find(({ method }) => method === select.method);
     if (route) return { ...route, item, references };
-    const label = `API ${apiId}: операция ${select.method.toUpperCase()} ${select.path} не найдена.`;
+    const label = t('operationNotFound', { id: apiId, method: select.method.toUpperCase(), path: select.path });
     const methods = available.map(({ method }) => method.toUpperCase()).join(', ');
-    const hint = methods ? ` Доступные методы: ${methods}.` : ` Используйте apidelta search с флагом --api ${apiId}.`;
-    const details = incomplete ? ` Не удалось разрешить Path Item. ${[...references.warnings].join('; ')}.` : '';
-    throw new Error(label + details + hint);
+    const hint = methods ? t('availableMethods', { methods }) : t('searchHint', { id: apiId });
+    const details = incomplete ? ` ${t('pathItemUnresolved')} ${[...references.warnings].join('; ')}.` : '';
+    throw new Error(`${label}${details} ${hint}`);
   }
 
   const matches: LocatedOperation[] = [];
@@ -102,12 +103,12 @@ const findOperation = (snapshot: Snapshot, select: ShowCommand['select']): Locat
       if (route.operation.operationId === select.id) matches.push({ ...route, item, references });
     }
   }
-  const label = `API ${apiId}: operationId ${JSON.stringify(select.id)}`;
+  const operation = JSON.stringify(select.id);
   const [match, ...others] = matches;
-  if (!match) throw new Error(`${label} не найден. Используйте apidelta search с флагом --api ${apiId}.`);
+  if (!match) throw new Error(`${t('operationIdNotFound', { id: apiId, operation })} ${t('searchHint', { id: apiId })}`);
   if (others.length) {
     const routes = matches.map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort().join(', ');
-    throw new Error(`${label} неоднозначен: ${routes}. Выберите операцию по методу и пути.`);
+    throw new Error(t('operationIdAmbiguous', { id: apiId, operation, routes }));
   }
   return match;
 };
@@ -179,8 +180,8 @@ export const showOperation = (snapshot: Snapshot, { select, section }: ShowComma
     const responses = Object.fromEntries(Object.entries(declared).filter(([key]) => !key.startsWith('x-')));
     if (section.kind === 'response') {
       if (!Object.hasOwn(responses, section.key)) {
-        const keys = Object.keys(responses).join(', ') || 'нет';
-        throw new Error(`API ${snapshot.apiId}: у операции ${result.method} ${result.path} нет ответа ${JSON.stringify(section.key)}. Доступные ключи: ${keys}.`);
+        const keys = Object.keys(responses).join(', ') || t('none');
+        throw new Error(t('responseNotFound', { id: snapshot.apiId, method: result.method, path: result.path, key: JSON.stringify(section.key), keys }));
       }
       result.responses = { [section.key]: responses[section.key] };
     } else {
@@ -199,7 +200,7 @@ export const showSchema = (snapshot: Snapshot, name: string): SchemaResult => {
   const keys = ['components', 'schemas', name];
   const schema = getAt(snapshot.document, keys);
   if (!isRecord(schema) && typeof schema !== 'boolean') {
-    throw new Error(`API ${snapshot.apiId}: схема ${JSON.stringify(name)} не найдена в components.schemas.`);
+    throw new Error(t('schemaNotFound', { id: snapshot.apiId, name: JSON.stringify(name) }));
   }
   const references = createReferences(snapshot);
   const definitions = references.collect([{ kind: 'schema', value: schema }], documentPointer(keys));

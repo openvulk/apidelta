@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const bin = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+const execFileAsync = promisify(execFile);
 const ref = ($ref) => ({ $ref });
 const schemaRef = (name) => ref(`#/components/schemas/${name}`);
 const response = (description, schema) => ({
@@ -120,8 +124,8 @@ const fixture = {
   security: [{ JWT: [], oauth: ['read', 'write'] }, {}],
 };
 
-const cli = (cwd, ...args) => {
-  const env = { ...process.env, FORCE_COLOR: '1' };
+const runCli = (cwd, args, overrides = {}) => {
+  const env = { ...process.env, FORCE_COLOR: '1', ...overrides };
   delete env.NO_COLOR;
   const { status, stdout, stderr, error } = spawnSync(process.execPath, [bin, ...args], {
     cwd, encoding: 'utf8', env,
@@ -129,6 +133,8 @@ const cli = (cwd, ...args) => {
   assert.ifError(error);
   return { status, stdout, stderr };
 };
+
+const cli = (cwd, ...args) => runCli(cwd, args);
 
 const json = (cwd, ...args) => {
   const result = cli(cwd, ...args, '--json');
@@ -186,7 +192,7 @@ test('show resolves the effective operation and preserves raw contract fragments
 
   const text = cli(cwd, 'show', 'driver', 'post', '/driver/{id}');
   assert.equal(text.status, 0, text.stderr);
-  assert.match(text.stdout, /Тело запроса \(обязательно\)/);
+  assert.match(text.stdout, /Request body \(required\)/);
   assert.match(text.stdout, /X-Driver[\s\S]+Driver ID/);
   assert.match(text.stdout, /style="form", explode=false, allowReserved=true/);
   assert.match(text.stdout, /204 No Content/);
@@ -213,8 +219,8 @@ test('show filters sections and uses exact paths, IDs and response keys', async 
   assert.equal(quiet.requestBody, null);
   assert.deepEqual(quiet.security, fixture.security);
   const text = cli(cwd, 'show', 'driver', 'get', '/quiet', '--request').stdout;
-  assert.match(text, /Тело запроса отсутствует/);
-  assert.match(text, /\(JWT и oauth \[read, write\]\) или \(без авторизации\)/);
+  assert.match(text, /No request body/);
+  assert.match(text, /\(JWT and oauth \[read, write\]\) or \(no authentication\)/);
 
   failure(cwd, ['show', 'driver', 'post', '/Driver/{id}'], /driver.*search/);
   failure(cwd, ['show', 'driver', 'post', '/driver/12'], /driver.*search/);
@@ -236,7 +242,7 @@ test('schema follows structural links, preserves boolean targets and reports uns
   ]);
   assert.equal(result.definitions['#/components/schemas/Overridden'], false);
   assert.equal(result.warnings.length, 1);
-  assert.match(result.warnings[0], /driver.*required\/0.*схемой/);
+  assert.match(result.warnings[0], /driver.*required\/0.*must be a schema/);
   assert.equal(json(cwd, 'schema', 'driver', 'Overridden').schema, false);
   assert.match(cli(cwd, 'schema', 'driver', 'Overridden').stdout, /\nfalse\s*$/);
 
@@ -278,8 +284,8 @@ test('show preserves broken reference chains while displaying the available cont
   assert.deepEqual(result.requestBody, missing);
   assert.deepEqual(result.definitions, { [loop.$ref]: loop });
   assert.equal(result.warnings.length, 2);
-  assert.match(result.warnings.join('\n'), /Loop.*цикл/);
-  assert.match(result.warnings.join('\n'), /Missing.*цель не найдена/);
+  assert.match(result.warnings.join('\n'), /Loop.*cycle/);
+  assert.match(result.warnings.join('\n'), /Missing.*target not found/);
   assert.match(cli(cwd, 'show', 'driver', 'get', '/loop').stdout, /204 OK/);
 });
 
@@ -308,11 +314,11 @@ test('search sorts matches and skips unavailable snapshots with one warning per 
   }
   assert.deepEqual(json(cwd, 'search', 'nevermatches').matches, []);
   failure(cwd, ['search', '--api', 'gone', 'lookup', '--json'], /gone.*apidelta check gone/);
-  failure(cwd, ['schema', 'corrupted', 'Cycle', '--json'], /corrupted.*разобрать/);
-  failure(cwd, ['show', '../driver', 'get', '/quiet'], /Неизвестный API/);
+  failure(cwd, ['schema', 'corrupted', 'Cycle', '--json'], /corrupted.*could not parse/);
+  failure(cwd, ['show', '../driver', 'get', '/quiet'], /Unknown API/);
 
   const unavailable = await project(t, { gone: undefined, broken: '{}' });
-  failure(unavailable.cwd, ['search', 'lookup', '--json'], /ни одного.*broken.*gone/);
+  failure(unavailable.cwd, ['search', 'lookup', '--json'], /Could not read any.*broken.*gone/);
 });
 
 test('help and usage errors work without a project, and the original CLI entry points still work', async (t) => {
@@ -348,4 +354,63 @@ test('help and usage errors work without a project, and the original CLI entry p
   await writeFile(baseline, JSON.stringify(spec({})));
   assert.equal(cli(ready.cwd, 'accept', 'driver').status, 0);
   assert.deepEqual(JSON.parse(await readFile(baseline, 'utf8')), fixture);
+});
+
+test('init writes a supported locale and subsequent commands use the saved setting', async (t) => {
+  for (const [systemLocale, locale, usage] of [
+    ['ru_RU.UTF-8', 'ru', /Использование/],
+    ['es-MX', 'es', /Uso/],
+    ['zh-CN', 'zh', /用法/],
+    ['hi-IN', 'hi', /उपयोग/],
+    ['ar-EG', 'ar', /الاستخدام/],
+    ['C.UTF-8', 'en', /Usage/],
+  ]) {
+    const cwd = await mkdtemp(join(tmpdir(), 'apidelta-locale-'));
+    t.after(() => rm(cwd, { force: true, recursive: true }));
+    const configPath = join(cwd, '.api-diff', 'config.json');
+    const initial = runCli(cwd, ['init'], { LC_ALL: systemLocale, LANG: 'fr-FR' });
+    assert.equal(initial.status, 0, initial.stderr);
+    const saved = await readFile(configPath, 'utf8');
+    assert.equal(JSON.parse(saved).locale, locale);
+
+    const changedEnvironment = { LC_ALL: 'de-DE' };
+    assert.match(runCli(cwd, ['--help'], changedEnvironment).stdout, usage);
+    assert.equal(runCli(cwd, ['init'], changedEnvironment).status, 0);
+    assert.equal(await readFile(configPath, 'utf8'), saved);
+  }
+});
+
+test('a configured locale reaches CLI output and the generated HTML report', async (t) => {
+  const { cwd, storage } = await project(t, { driver: fixture });
+  let type = 'string';
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify(spec({
+      '/driver': { get: { responses: { 200: { description: 'OK', content: { 'application/json': { schema: { type } } } } } } },
+    })));
+  });
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await listening;
+  const configPath = join(storage, 'config.json');
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  config.locale = 'ar';
+  config.apis[0].url = `http://127.0.0.1:${server.address().port}/spec`;
+  await writeFile(configPath, JSON.stringify(config));
+
+  assert.match(json(cwd, 'schema', 'driver', 'Invalid').warnings.join('\n'), /مرجع خارجي/);
+  const check = () => execFileAsync(process.execPath, [bin, 'check'], { cwd });
+  assert.match((await check()).stdout, /تم إنشاء النسخة المرجعية/);
+  type = 'number';
+  assert.match((await check()).stdout, /تم العثور على تغييرات/);
+
+  const reportDir = join(storage, 'reports', 'driver');
+  const html = await readFile(join(reportDir, 'report.html'), 'utf8');
+  assert.match(html, /<html lang="ar" dir="rtl">/);
+  assert.match(html, /الاستجابة 200/);
+  assert.match(html, /نسخ الأمر/);
+  assert.match(html, /data-template="[^"]*\{count\}[^"]*\{total\}/);
+  const report = JSON.parse(await readFile(join(reportDir, 'report.json'), 'utf8'));
+  assert.equal(report.operations[0].sections[0].title, 'Response 200 · application/json');
 });

@@ -1,9 +1,10 @@
+import { t } from '@/i18n';
 import { isRecord, type JsonObject } from '@/types/report';
 
 export const parseSpec = (text: string): JsonObject => {
   const value: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
   if (!isRecord(value) || typeof value.openapi !== 'string' || !/^3\.1\.\d+$/.test(value.openapi) || !isRecord(value.paths) || !isRecord(value.info)) {
-    throw new Error('Ожидается JSON-документ OpenAPI 3.1 с info и paths');
+    throw new Error(t('invalidSpec'));
   }
   return value;
 };

@@ -1,13 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadConfig } from '@/config/loadConfig';
+import { t } from '@/i18n';
+import type { Config } from '@/types/config';
 import { parseSpec } from '@/downloader/downloadSpec';
 import { inspectionHelp, parseInspection, type InspectName } from '@/inspection/arguments';
 import { compareText, searchSnapshot, showOperation, showSchema, type SearchResult, type Snapshot } from '@/inspection/contract';
 import { formatSearch, formatShow, formatSchema } from '@/inspection/format';
 import { getErrorMessage } from '@/services/checkApi';
-import { createStoragePaths, getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
+import { getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
 import { isRecord } from '@/types/report';
 
 const readSnapshot = async (storage: StoragePaths, apiId: string): Promise<Snapshot> => {
@@ -18,14 +19,14 @@ const readSnapshot = async (storage: StoragePaths, apiId: string): Promise<Snaps
     text = await readFile(latest, 'utf8');
   } catch (error: unknown) {
     if (isRecord(error) && error.code === 'ENOENT') {
-      throw new Error(`API ${apiId}: снимок ${source} отсутствует. Выполните apidelta check ${apiId}.`);
+      throw new Error(t('snapshotMissing', { id: apiId, source }));
     }
-    throw new Error(`API ${apiId}: не удалось прочитать ${source}`, { cause: error });
+    throw new Error(t('snapshotUnreadable', { id: apiId, source }), { cause: error });
   }
   try {
     return { apiId, source, uri: pathToFileURL(latest).href, document: parseSpec(text) };
   } catch (error: unknown) {
-    throw new Error(`API ${apiId}: не удалось разобрать ${source}`, { cause: error });
+    throw new Error(t('snapshotInvalid', { id: apiId, source }), { cause: error });
   }
 };
 
@@ -38,16 +39,17 @@ const print = <T extends { warnings: string[] }>(result: T, json: boolean, forma
   for (const warning of result.warnings) console.warn(`[WARN] ${warning.replace(/[\x00-\x1f\x7f]+/g, ' ')}`);
 };
 
-export const inspect = async (name: InspectName, args: string[]): Promise<void> => {
+export const inspect = async (
+  name: InspectName, args: string[], storage: StoragePaths, loadConfig: () => Config,
+): Promise<void> => {
   const command = parseInspection(name, args);
   if (!command) {
     console.log(inspectionHelp(name));
     return;
   }
-  const storage = createStoragePaths();
-  const { apis } = await loadConfig(storage.config);
+  const { apis } = loadConfig();
   if (command.apiId !== undefined && !apis.some(({ id }) => id === command.apiId)) {
-    throw new Error(`Неизвестный API: ${command.apiId}.`);
+    throw new Error(t('unknownApi', { id: command.apiId }));
   }
 
   if (command.kind === 'search') {
@@ -68,7 +70,7 @@ export const inspect = async (name: InspectName, args: string[]): Promise<void> 
       result.matches.push(...matches);
       result.warnings.push(...warnings);
     }
-    if (!read) throw new Error(`Не удалось прочитать ни одного актуального снимка. ${result.warnings.join('; ')}`);
+    if (!read) throw new Error(`${t('noSnapshots')} ${result.warnings.join('; ')}`);
     result.matches.sort((a, b) => compareText(a.apiId, b.apiId) || compareText(a.path, b.path) || compareText(a.method, b.method));
     result.warnings.sort();
     print(result, command.json, formatSearch);

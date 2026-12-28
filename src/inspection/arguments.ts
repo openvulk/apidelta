@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { t } from '@/i18n';
 import { HTTP_METHODS, type HttpMethod } from '@/types/report';
 
 type OperationSelector =
@@ -26,16 +27,10 @@ export const inspectionUsage = {
   schema: ['apidelta schema <api-id> <schema-name> [--json]'],
 } satisfies Record<InspectName, string[]>;
 
-const descriptions = {
-  show: 'Показывает операцию по точному шаблону пути или operationId. Ключ ответа выбирается буквально.',
-  search: 'Ищет подстроку без учёта регистра в методе с путём, пути, operationId, описаниях и тегах операций.',
-  schema: 'Показывает схему из components.schemas по точному имени и её связанные определения.',
-};
-
-export const inspectionSource = 'Источник контрактов: .api-diff/latest/<api-id>.json в текущем проекте.';
+const descriptions = { show: 'showHelp', search: 'searchHelp', schema: 'schemaHelp' } as const;
 
 export const inspectionHelp = (name: InspectName): string =>
-  [...inspectionUsage[name], `apidelta ${name} --help`, '', descriptions[name], inspectionSource].join('\n');
+  [...inspectionUsage[name], `apidelta ${name} --help`, '', t(descriptions[name]), t('contractSource')].join('\n');
 
 export const isInspectCommand = (name: string | undefined): name is InspectName =>
   name !== undefined && Object.hasOwn(inspectionUsage, name);
@@ -61,13 +56,13 @@ export const parseInspection = (kind: InspectName, args: string[]): InspectComma
     const seen = new Set<string>();
     for (const token of tokens) {
       if (token.kind !== 'option') continue;
-      if (seen.has(token.name)) throw new Error(`Повторён флаг --${token.name}.`);
+      if (seen.has(token.name)) throw new Error(t('repeatedFlag', { name: token.name }));
       seen.add(token.name);
     }
     if ([...positionals, ...Object.values(values)].some(
       (value) => typeof value === 'string' && !value.trim(),
     )) {
-      throw new Error('Пустой аргумент.');
+      throw new Error(t('emptyArgument'));
     }
     if (values.help && args.length === 1) return undefined;
 
@@ -84,7 +79,7 @@ export const parseInspection = (kind: InspectName, args: string[]): InspectComma
       const operationId = values['operation-id'];
       const response = values.response;
       if (values.request && response !== undefined) {
-        throw new Error('Флаги --request и --response несовместимы.');
+        throw new Error(t('conflictingFlags'));
       }
       const section: ShowSection = values.request ? { kind: 'request' }
         : typeof response === 'string' ? { kind: 'response', key: response }
@@ -95,15 +90,15 @@ export const parseInspection = (kind: InspectName, args: string[]): InspectComma
       } else if (operationId === undefined && third !== undefined && positionals.length === 3) {
         const method = HTTP_METHODS.find((candidate) => candidate === second?.toLowerCase());
         if (!method) {
-          throw new Error(`API ${first}: неизвестный HTTP-метод ${second} для пути ${third}. Используйте apidelta search с флагом --api ${first}.`);
+          throw new Error(`${t('unknownMethod', { id: first, method: second ?? '', path: third })} ${t('searchHint', { id: first })}`);
         }
         command = { kind, apiId: first, select: { kind: 'route', method, path: third }, section, json };
       }
     }
 
-    if (!command) throw new Error('Неверные позиционные аргументы или сочетание флагов.');
+    if (!command) throw new Error(t('invalidArguments'));
     return values.help ? undefined : command;
   } catch (error: unknown) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)} Справка: apidelta ${kind} --help`);
+    throw new Error(`${error instanceof Error ? error.message : String(error)} ${t('help')}: apidelta ${kind} --help`);
   }
 };

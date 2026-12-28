@@ -1,3 +1,4 @@
+import { english, type t } from '@/i18n';
 import { diffLines, expandRefs, formatSchema, stableJson } from '@/reporter/formatSchema';
 import { getAt, HTTP_METHODS, isRecord, type Change, type HttpMethod, type JsonObject, type JsonPath, type OperationReport, type Report, type ReportSection } from '@/types/report';
 
@@ -15,11 +16,11 @@ const sectionPath = (path: JsonPath): JsonPath => {
   return path.slice(0, Math.min(4, path.length));
 };
 
-const sectionTitle = (path: JsonPath): string => {
-  if (path[3] === 'requestBody') return `Request body${path[5] ? ` · ${path[5]}` : ''}`;
-  if (path[3] === 'responses') return `Response${path[4] ? ` ${path[4]}` : 's'}${path[6] ? ` · ${path[6]}` : ''}`;
-  if (path[3] === 'parameters') return 'Parameters';
-  return path[3] === undefined ? 'Operation' : String(path[3]);
+export const sectionTitle = (path: JsonPath, translate: typeof t = english): string => {
+  if (path[3] === 'requestBody') return `${translate('requestBody')}${path[5] ? ` · ${path[5]}` : ''}`;
+  if (path[3] === 'responses') return `${path[4] ? translate('response', { key: path[4] }) : translate('responses')}${path[6] ? ` · ${path[6]}` : ''}`;
+  if (path[3] === 'parameters') return translate('parameters');
+  return path[3] === undefined ? translate('operation') : String(path[3]);
 };
 
 const schemaName = (value: unknown): string | undefined => {

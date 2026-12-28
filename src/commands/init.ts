@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { detectLocale, setLocale, t } from '@/i18n';
 import type { StoragePaths } from '@/storage/createStoragePaths';
 import { isRecord } from '@/types/report';
 
@@ -20,12 +21,14 @@ export const init = async (paths: StoragePaths): Promise<void> => {
     ),
   );
   const config = {
+    locale: detectLocale(),
     download: { timeout: 30000, concurrency: 5 },
     compare: { ignoreAnnotations: false },
     apis: [{ id: 'example', name: 'Example API', url: 'https://example.com/v3/api-docs' }],
   };
   const created = await writeNew(paths.config, `${JSON.stringify(config, null, 2)}\n`);
   await writeNew(resolve(paths.root, '.gitignore'), '/latest/\n/reports/\n');
-  console.log(created ? `Создана конфигурация: ${paths.config}` : `Конфигурация уже существует: ${paths.config}`);
-  console.log('Укажите URL OpenAPI JSON в конфигурации и выполните apidelta check.');
+  if (created) setLocale(config.locale);
+  console.log(t(created ? 'configCreated' : 'configExists', { path: paths.config }));
+  console.log(t('initNext'));
 };

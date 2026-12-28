@@ -1,12 +1,13 @@
 import { performance } from 'node:perf_hooks';
 import { inspect } from 'node:util';
 import { apiCompare } from 'api-smart-diff';
+import { t } from '@/i18n';
 import { isRecord, type Change, type JsonObject } from '@/types/report';
 
 export const compareSpecs = (before: JsonObject, after: JsonObject) => {
   for (const spec of [before, after]) {
     if (typeof spec.openapi !== 'string' || !spec.openapi.startsWith('3.1.') || !isRecord(spec.paths)) {
-      throw new Error('Expected an OpenAPI 3.1 document with paths');
+      throw new Error(t('invalidSpec'));
     }
   }
 

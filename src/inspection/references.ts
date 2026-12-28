@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { getAt, HTTP_METHODS, isRecord, type JsonObject } from '@/types/report';
 
 type Kind =
@@ -131,18 +132,18 @@ export class References {
   }
 
   private resolve(ref: string, base: string | undefined) {
-    if (!ref.startsWith('#')) return this.warn(ref, 'внешняя ссылка');
+    if (!ref.startsWith('#')) return this.warn(ref, t('externalRef'));
     let pointer: string;
     try {
       pointer = decodeURIComponent(ref.slice(1));
     } catch {
-      return this.warn(ref, 'некорректное процентное кодирование');
+      return this.warn(ref, t('invalidPercentEncoding'));
     }
     if (pointer !== '' && !pointer.startsWith('/')) {
-      return this.warn(ref, 'именованные якоря и другие фрагменты вне JSON Pointer не поддерживаются');
+      return this.warn(ref, t('unsupportedFragment'));
     }
-    if (/~(?:[^01]|$)/u.test(pointer)) return this.warn(ref, 'некорректное экранирование JSON Pointer');
-    if (base !== this.documentUri) return this.warn(ref, 'базовый ресурс JSON Schema изменён через $id');
+    if (/~(?:[^01]|$)/u.test(pointer)) return this.warn(ref, t('invalidPointerEscape'));
+    if (base !== this.documentUri) return this.warn(ref, t('changedSchemaBase'));
 
     const keys = pointer === '' ? [] : pointer.slice(1).split('/').map(
       (key) => key.replaceAll('~1', '/').replaceAll('~0', '~'),
@@ -150,10 +151,10 @@ export class References {
     let value: unknown = this.document;
     for (const key of keys) {
       if (Array.isArray(value) && !/^(?:0|[1-9][0-9]*)$/u.test(key)) {
-        return this.warn(ref, 'ожидается канонический индекс массива');
+        return this.warn(ref, t('invalidArrayIndex'));
       }
       value = getAt(value, [key]);
-      if (value === undefined) return this.warn(ref, 'цель не найдена');
+      if (value === undefined) return this.warn(ref, t('missingRefTarget'));
     }
     return { keys, value, pointer: documentPointer(keys) };
   }
@@ -183,7 +184,7 @@ export class References {
       const ref = current.$ref;
       const target = this.resolve(ref, this.documentUri);
       if (!target || !isRecord(target.value) || seen.has(target.pointer)) {
-        if (target) this.warn(ref, seen.has(target.pointer) ? 'цикл ссылочных объектов' : 'цель ссылки должна быть объектом');
+        if (target) this.warn(ref, seen.has(target.pointer) ? t('referenceCycle') : t('refTargetObject'));
         incomplete = true;
         break;
       }
@@ -220,7 +221,7 @@ export class References {
       if (!isRecord(value)) continue;
       const localBase = kind === 'schema' ? schemaBase(value, base) : base;
       if (kind === 'schema' && typeof value.$dynamicRef === 'string') {
-        this.warn(value.$dynamicRef, '$dynamicRef не поддерживается');
+        this.warn(value.$dynamicRef, t('unsupportedDynamicRef'));
       }
       if (typeof value.$ref === 'string' && (kind === 'schema' || isReferenceKind(kind))) {
         if (kind !== 'schema') this.object(value, kind);
@@ -237,7 +238,7 @@ export class References {
               queue.push({ node: { kind: targetKind, value: target.value }, base: targetBase });
             }
           } else {
-            this.warn(value.$ref, kind === 'schema' ? 'цель ссылки должна быть схемой' : 'цель ссылки должна быть объектом');
+            this.warn(value.$ref, kind === 'schema' ? t('refTargetSchema') : t('refTargetObject'));
           }
         }
         if (kind !== 'schema' && kind !== 'pathItem') continue;

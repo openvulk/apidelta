@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { t } from '@/i18n';
 import { compareSpecs } from '@/comparator/compareSpecs';
 import { filterChanges } from '@/comparator/filterChanges';
 import { groupChanges } from '@/comparator/groupChanges';
@@ -71,7 +72,7 @@ export const checkApi = async (api: ApiConfig, timeout: number, storage: Storage
     }
     const { diffs, errors, diagnostics, durationMs } = compareSpecs(before, after);
     if (errors !== undefined && errors !== null && !(Array.isArray(errors) && errors.length === 0)) {
-      throw new Error(`Ошибка сравнения: ${diagnostics}`);
+      throw new Error(t('compareFailed', { details: diagnostics }));
     }
     const { changes, ignoredChanges } = filterChanges(diffs, compare.ignoreAnnotations);
     if (changes.length === 0) {
@@ -97,10 +98,10 @@ export const checkApi = async (api: ApiConfig, timeout: number, storage: Storage
 export const acceptApi = async (api: ApiConfig, storage: StoragePaths = createStoragePaths()): Promise<void> => {
   const paths = getApiPaths(storage, api.id);
   const latest = await readOptional(paths.latest);
-  if (latest === undefined) throw new Error(`Нет проверенной новой версии: ${api.id}`);
+  if (latest === undefined) throw new Error(t('missingLatest', { id: api.id }));
   parseSpec(latest);
   const baseline = await readOptional(paths.baseline);
-  if (baseline === undefined) throw new Error(`Нет базовой версии: ${api.id}`);
+  if (baseline === undefined) throw new Error(t('missingBaseline', { id: api.id }));
   parseSpec(baseline);
   await writeAtomic(paths.baseline, latest);
 };
