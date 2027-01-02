@@ -47,6 +47,8 @@ export interface Report {
   apiName: string;
   openapi: string;
   generatedAt: string;
+  beforeSnapshotAt: string;
+  afterSnapshotAt: string;
   durationMs: number;
   totalChanges: number;
   ignoredChanges?: number;

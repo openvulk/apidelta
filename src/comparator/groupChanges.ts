@@ -45,7 +45,7 @@ const makeSection = (path: JsonPath, changes: Change[], before: JsonObject, afte
   };
 };
 
-export const groupChanges = (before: JsonObject, after: JsonObject, diffs: Change[], durationMs: number, diagnostics = ''): Report => {
+export const groupChanges = (before: JsonObject, after: JsonObject, diffs: Change[], durationMs: number, diagnostics = ''): Omit<Report, 'beforeSnapshotAt' | 'afterSnapshotAt'> => {
   const grouped = new Map<string, { method: HttpMethod; path: string; changes: Change[] }>();
   const componentChanges: Change[] = [];
   const otherChanges: Change[] = [];

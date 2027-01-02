@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -402,6 +402,11 @@ test('a configured locale reaches CLI output and the generated HTML report', asy
   assert.match(json(cwd, 'schema', 'driver', 'Invalid').warnings.join('\n'), /مرجع خارجي/);
   const check = () => execFileAsync(process.execPath, [bin, 'check'], { cwd });
   assert.match((await check()).stdout, /تم إنشاء النسخة المرجعية/);
+  const baseline = join(storage, 'baseline', 'driver.json');
+  const latest = join(storage, 'latest', 'driver.json');
+  assert.equal((await stat(baseline)).mtimeMs, (await stat(latest)).mtimeMs);
+  const previousDate = new Date('2024-01-02T03:04:05.000Z');
+  await utimes(baseline, previousDate, previousDate);
   type = 'number';
   assert.match((await check()).stdout, /تم العثور على تغييرات/);
 
@@ -409,8 +414,16 @@ test('a configured locale reaches CLI output and the generated HTML report', asy
   const html = await readFile(join(reportDir, 'report.html'), 'utf8');
   assert.match(html, /<html lang="ar" dir="rtl">/);
   assert.match(html, /الاستجابة 200/);
-  assert.match(html, /نسخ الأمر/);
+  const copyButtons = [...html.matchAll(/<button[^>]+class="accept__copy" data-copy-text="([^"]+)" aria-label="نسخ الأمر"[^>]*>\s*<svg/g)];
+  assert.deepEqual(copyButtons.map(([, command]) => command), ['npm run api:accept -- driver', 'npx apidelta accept driver']);
   assert.match(html, /data-template="[^"]*\{count\}[^"]*\{total\}/);
   const report = JSON.parse(await readFile(join(reportDir, 'report.json'), 'utf8'));
   assert.equal(report.operations[0].sections[0].title, 'Response 200 · application/json');
+  assert.equal(report.beforeSnapshotAt, previousDate.toISOString());
+  assert.equal(report.afterSnapshotAt, (await stat(latest)).mtime.toISOString());
+  assert.deepEqual([...html.matchAll(/<time datetime="([^"]+)">/g)].map(([, date]) => date), [report.beforeSnapshotAt, report.afterSnapshotAt]);
+
+  const accept = cli(cwd, 'accept', 'driver');
+  assert.equal(accept.status, 0, accept.stderr);
+  assert.equal((await stat(baseline)).mtime.toISOString(), report.afterSnapshotAt);
 });

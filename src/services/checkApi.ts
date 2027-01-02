@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +9,7 @@ import { groupChanges } from '@/comparator/groupChanges';
 import { downloadSpec, parseSpec } from '@/downloader/downloadSpec';
 import { generateHtml } from '@/reporter/generateHtml';
 import { generateJson } from '@/reporter/generateJson';
-import { isRecord } from '@/types/report';
+import { isRecord, type JsonObject } from '@/types/report';
 import { type ApiConfig, type CheckResult, type CompareConfig } from '@/types/config';
 
 import { createStoragePaths, getApiPaths, type StoragePaths } from '@/storage/createStoragePaths';
@@ -31,20 +31,30 @@ export const getErrorMessage = (error: unknown): string => {
   return messages.join(': ');
 };
 
-const readOptional = async (path: string): Promise<string | undefined> => {
+const readSnapshot = async (path: string): Promise<{ content: string; spec: JsonObject; capturedAt: Date } | undefined> => {
+  let file;
   try {
-    return await readFile(path, 'utf8');
+    file = await open(path, 'r');
   } catch (error: unknown) {
     if (isRecord(error) && error.code === 'ENOENT') return undefined;
     throw error;
   }
+  try {
+    const content = await file.readFile('utf8');
+    const spec = parseSpec(content);
+    const { mtime: capturedAt } = await file.stat();
+    return { content, spec, capturedAt };
+  } finally {
+    await file.close();
+  }
 };
 
-const writeAtomic = async (path: string, content: string): Promise<void> => {
+const writeAtomic = async (path: string, content: string, capturedAt?: Date): Promise<void> => {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, content, { encoding: 'utf8', flag: 'wx' });
+    if (capturedAt) await utimes(temporary, new Date(), capturedAt);
     await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });
@@ -61,33 +71,37 @@ export const checkApi = async (api: ApiConfig, timeout: number, storage: Storage
   const paths = getApiPaths(storage, api.id);
   try {
     await clearOutput(paths);
-    const previous = await readOptional(paths.baseline);
-    const before = previous === undefined ? undefined : parseSpec(previous);
+    const previous = await readSnapshot(paths.baseline);
     const after = await downloadSpec(api.url, timeout);
+    const capturedAt = new Date();
+    capturedAt.setUTCMilliseconds(0);
     const snapshot = `${JSON.stringify(after, null, 2)}\n`;
-    if (before === undefined) {
-      await writeAtomic(paths.latest, snapshot);
-      await writeAtomic(paths.baseline, snapshot);
+    if (previous === undefined) {
+      await writeAtomic(paths.latest, snapshot, capturedAt);
+      await writeAtomic(paths.baseline, snapshot, capturedAt);
       return { api, status: 'initialized' };
     }
+    const before = previous.spec;
     const { diffs, errors, diagnostics, durationMs } = compareSpecs(before, after);
     if (errors !== undefined && errors !== null && !(Array.isArray(errors) && errors.length === 0)) {
       throw new Error(t('compareFailed', { details: diagnostics }));
     }
     const { changes, ignoredChanges } = filterChanges(diffs, compare.ignoreAnnotations);
     if (changes.length === 0) {
-      await writeAtomic(paths.latest, snapshot);
+      await writeAtomic(paths.latest, snapshot, capturedAt);
       return { api, status: 'unchanged', ignoredChanges };
     }
     const report = {
       ...groupChanges(before, after, changes, durationMs),
+      beforeSnapshotAt: previous.capturedAt.toISOString(),
+      afterSnapshotAt: capturedAt.toISOString(),
       ignoredChanges,
       apiName: api.name,
     };
     await writeAtomic(paths.json, generateJson(report));
     await writeAtomic(paths.html, generateHtml(report, api.id));
     // Publish the accept candidate only after both reports have been saved.
-    await writeAtomic(paths.latest, snapshot);
+    await writeAtomic(paths.latest, snapshot, capturedAt);
     return { api, status: 'changed', operations: report.operations.length, changes: report.totalChanges, ignoredChanges, reportUrl: pathToFileURL(paths.html).href };
   } catch (error: unknown) {
     try { await clearOutput(paths); } catch { /* Preserve original error. */ }
@@ -97,11 +111,9 @@ export const checkApi = async (api: ApiConfig, timeout: number, storage: Storage
 
 export const acceptApi = async (api: ApiConfig, storage: StoragePaths = createStoragePaths()): Promise<void> => {
   const paths = getApiPaths(storage, api.id);
-  const latest = await readOptional(paths.latest);
+  const latest = await readSnapshot(paths.latest);
   if (latest === undefined) throw new Error(t('missingLatest', { id: api.id }));
-  parseSpec(latest);
-  const baseline = await readOptional(paths.baseline);
+  const baseline = await readSnapshot(paths.baseline);
   if (baseline === undefined) throw new Error(t('missingBaseline', { id: api.id }));
-  parseSpec(baseline);
-  await writeAtomic(paths.baseline, latest);
+  await writeAtomic(paths.baseline, latest.content, latest.capturedAt);
 };

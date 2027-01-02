@@ -97,6 +97,8 @@ export default {
   copySchemaTitle: 'पूरी नई संरचना कॉपी करें',
   copySchema: 'संरचना कॉपी करें',
   copyCommand: 'कमांड कॉपी करें',
+  beforeSnapshot: 'पहले का स्नैपशॉट',
+  afterSnapshot: 'बाद का स्नैपशॉट',
   operations: 'ऑपरेशन',
   diffEntries: 'अंतर प्रविष्टियाँ',
   ignored: 'अनदेखे',

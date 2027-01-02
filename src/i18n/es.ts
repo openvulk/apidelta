@@ -97,6 +97,8 @@ export default {
   copySchemaTitle: 'Copiar toda la estructura nueva',
   copySchema: 'Copiar estructura',
   copyCommand: 'Copiar comando',
+  beforeSnapshot: 'Captura anterior',
+  afterSnapshot: 'Captura posterior',
   operations: 'Operaciones',
   diffEntries: 'Entradas de diferencias',
   ignored: 'Ignorados',

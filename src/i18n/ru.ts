@@ -97,6 +97,8 @@ export default {
   copySchemaTitle: 'Скопировать новую структуру целиком',
   copySchema: 'Копировать структуру',
   copyCommand: 'Копировать команду',
+  beforeSnapshot: 'Снимок «до»',
+  afterSnapshot: 'Снимок «после»',
   operations: 'Методов',
   diffEntries: 'Записей diff',
   ignored: 'Игнорировано',

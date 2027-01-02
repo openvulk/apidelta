@@ -97,6 +97,8 @@ export default {
   copySchemaTitle: '复制完整的新结构',
   copySchema: '复制结构',
   copyCommand: '复制命令',
+  beforeSnapshot: '变更前快照',
+  afterSnapshot: '变更后快照',
   operations: '操作',
   diffEntries: '差异条目',
   ignored: '已忽略',

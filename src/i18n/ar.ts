@@ -97,6 +97,8 @@ export default {
   copySchemaTitle: 'انسخ البنية الجديدة كاملةً',
   copySchema: 'نسخ البنية',
   copyCommand: 'نسخ الأمر',
+  beforeSnapshot: 'اللقطة السابقة',
+  afterSnapshot: 'اللقطة اللاحقة',
   operations: 'العمليات',
   diffEntries: 'بنود الفروق',
   ignored: 'تم تجاهلها',
